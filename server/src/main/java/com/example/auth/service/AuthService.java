@@ -14,22 +14,24 @@ import java.util.UUID;
 
 /**
  * Service principal d'authentification.
- * TP3 : le mot de passe est stocké en clair pour permettre le recalcul HMAC côté serveur.
- * TP2 améliorait le stockage mais ne protégeait pas encore contre le rejeu.
- * TP3 change le protocole : le mot de passe ne circule plus sur le réseau.
+ * TP4 : le mot de passe est chiffré avec AES-GCM via la Master Key avant stockage.
+ * La Master Key est injectée via la variable d'environnement APP_MASTER_KEY.
  */
 @Service
 public class AuthService {
 
     private final UserRepository userRepository;
+    private final MasterKeyService masterKeyService;
     private final PasswordPolicyValidator passwordPolicyValidator = new PasswordPolicyValidator();
 
-    public AuthService(UserRepository userRepository) {
+    public AuthService(UserRepository userRepository, MasterKeyService masterKeyService) {
         this.userRepository = userRepository;
+        this.masterKeyService = masterKeyService;
     }
 
     /**
      * Inscrit un nouvel utilisateur.
+     * Le mot de passe est chiffré avec AES-GCM avant stockage.
      */
     public void register(String email, String password) {
         if (email == null || email.isEmpty()) {
@@ -48,9 +50,24 @@ public class AuthService {
             throw new ResourceConflictException("Email déjà utilisé.");
         }
 
-        // TP3 : stockage en clair (le chiffrement AES vient au TP4)
-        User user = new User(email, password);
-        userRepository.save(user);
+        try {
+            String encrypted = masterKeyService.encrypt(password);
+            User user = new User(email, encrypted);
+            userRepository.save(user);
+        } catch (Exception e) {
+            throw new RuntimeException("Erreur lors du chiffrement du mot de passe.");
+        }
+    }
+
+    /**
+     * Récupère le mot de passe en clair d'un utilisateur (via déchiffrement AES).
+     */
+    public String getPlainPassword(User user) {
+        try {
+            return masterKeyService.decrypt(user.getPassword());
+        } catch (Exception e) {
+            throw new RuntimeException("Erreur lors du déchiffrement du mot de passe.");
+        }
     }
 
     /**

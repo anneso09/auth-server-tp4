@@ -6,6 +6,7 @@ import com.example.auth.exception.ResourceConflictException;
 import com.example.auth.service.AuthService;
 import com.example.auth.service.HmacService;
 import com.example.auth.service.LoginService;
+import com.example.auth.service.MasterKeyService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,9 +30,15 @@ class AuthApplicationTests {
 	@Autowired
 	private HmacService hmacService;
 
+	@Autowired
+	private MasterKeyService masterKeyService;
+
 	private static final String BON_MOT_DE_PASSE = "Bonjour@123456";
 
-	// ---- Tests inscription ----
+	private String buildHmac(String email, String nonce, long timestamp, String password) throws Exception {
+		String message = email + ":" + nonce + ":" + timestamp;
+		return hmacService.compute(password, message);
+	}
 
 	// Test 1 - Inscription OK
 	@Test
@@ -66,13 +73,6 @@ class AuthApplicationTests {
 		authService.register("doublon@example.com", BON_MOT_DE_PASSE);
 		assertThrows(ResourceConflictException.class, () ->
 				authService.register("doublon@example.com", BON_MOT_DE_PASSE));
-	}
-
-	// ---- Tests login HMAC ----
-
-	private String buildHmac(String email, String nonce, long timestamp, String password) throws Exception {
-		String message = email + ":" + nonce + ":" + timestamp;
-		return hmacService.compute(password, message);
 	}
 
 	// Test 6 - Login OK avec HMAC valide
@@ -110,7 +110,7 @@ class AuthApplicationTests {
 	void testLoginTimestampExpire() throws Exception {
 		authService.register("expire@example.com", BON_MOT_DE_PASSE);
 		String nonce = UUID.randomUUID().toString();
-		long timestamp = Instant.now().getEpochSecond() - 120; // 2 minutes dans le passé
+		long timestamp = Instant.now().getEpochSecond() - 120;
 		String hmac = buildHmac("expire@example.com", nonce, timestamp, BON_MOT_DE_PASSE);
 		assertThrows(AuthenticationFailedException.class, () ->
 				loginService.login("expire@example.com", nonce, timestamp, hmac));
@@ -145,27 +145,37 @@ class AuthApplicationTests {
 		assertTrue(authService.getUserByToken(token).isPresent());
 	}
 
-	// Test 13 - Comparaison temps constant OK
+	// Test 13 - Chiffrement et déchiffrement OK
+	@Test
+	void testEncryptionDecryptionOK() throws Exception {
+		String encrypted = masterKeyService.encrypt(BON_MOT_DE_PASSE);
+		String decrypted = masterKeyService.decrypt(encrypted);
+		assertEquals(BON_MOT_DE_PASSE, decrypted);
+	}
+
+	// Test 14 - Mot de passe chiffré différent du mot de passe en clair
+	@Test
+	void testMotDePasseChiffreEstDifferent() throws Exception {
+		String encrypted = masterKeyService.encrypt(BON_MOT_DE_PASSE);
+		assertNotEquals(BON_MOT_DE_PASSE, encrypted);
+	}
+
+	// Test 15 - Déchiffrement KO si ciphertext modifié
+	@Test
+	void testDechiffrementKOSiModifie() {
+		assertThrows(Exception.class, () ->
+				masterKeyService.decrypt("v1:invalide:invalide"));
+	}
+
+	// Test 16 - Comparaison temps constant OK
 	@Test
 	void testComparaisonTempsConstantOK() {
 		assertTrue(hmacService.compareConstantTime("abc123", "abc123"));
 	}
 
-	// Test 14 - Comparaison temps constant KO
+	// Test 17 - Comparaison temps constant KO
 	@Test
 	void testComparaisonTempsConstantKO() {
 		assertFalse(hmacService.compareConstantTime("abc123", "xyz999"));
-	}
-
-	// Test 15 - Token émis valide après login
-	@Test
-	void testTokenEmisValide() throws Exception {
-		authService.register("token@example.com", BON_MOT_DE_PASSE);
-		String nonce = UUID.randomUUID().toString();
-		long timestamp = Instant.now().getEpochSecond();
-		String hmac = buildHmac("token@example.com", nonce, timestamp, BON_MOT_DE_PASSE);
-		String token = loginService.login("token@example.com", nonce, timestamp, hmac);
-		assertNotNull(token);
-		assertFalse(token.isEmpty());
 	}
 }

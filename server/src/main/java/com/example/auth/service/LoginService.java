@@ -7,12 +7,11 @@ import com.example.auth.repository.AuthNonceRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 
 /**
  * Service gérant le protocole de login HMAC avec nonce et timestamp.
- * TP3 : le mot de passe ne circule plus sur le réseau.
- * Le client prouve qu'il connaît le secret sans l'envoyer directement.
+ * TP4 : le mot de passe est déchiffré via la Master Key pour recalculer le HMAC.
+ * Le mot de passe ne circule jamais sur le réseau.
  */
 @Service
 public class LoginService {
@@ -55,11 +54,12 @@ public class LoginService {
         AuthNonce authNonce = new AuthNonce(user.getId(), nonce);
         authNonceRepository.save(authNonce);
 
-        // 5. Recalculer le HMAC côté serveur
+        // 5. Déchiffrer le mot de passe et recalculer le HMAC
+        String plainPassword = authService.getPlainPassword(user);
         String message = email + ":" + nonce + ":" + timestamp;
         String expectedHmac;
         try {
-            expectedHmac = hmacService.compute(user.getPassword(), message);
+            expectedHmac = hmacService.compute(plainPassword, message);
         } catch (Exception e) {
             throw new AuthenticationFailedException("Erreur lors de la vérification.");
         }
