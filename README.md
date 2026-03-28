@@ -1,24 +1,23 @@
-# Auth Server — TP3 Authentification Forte
+# Auth Server — TP4 Master Key & CI/CD
 
-## Objectif TP3
-Changer le protocole d'authentification : le mot de passe ne circule plus sur le réseau.
-Le client prouve qu'il connaît le secret sans l'envoyer directement via HMAC + nonce + timestamp.
+## Objectif TP4
+Industrialiser le projet TP3 en ajoutant :
+- Chiffrement AES-GCM des mots de passe via une Master Key
+- Pipeline GitHub Actions CI/CD automatique
 
 ## Comment ça marche
 
-### Étape 1 — Le client calcule une preuve
-- Génère un nonce (UUID aléatoire)
-- Récupère le timestamp actuel (epoch secondes)
-- Calcule : `message = email + ":" + nonce + ":" + timestamp`
-- Calcule : `hmac = HMAC_SHA256(clé = password, données = message)`
-- Envoie : `email, nonce, timestamp, hmac` (jamais le mot de passe)
+### Chiffrement AES-GCM
+- À l'inscription, le mot de passe est chiffré avec AES-GCM avant stockage
+- La Master Key est injectée via la variable d'environnement `APP_MASTER_KEY`
+- Format de stockage : `v1:Base64(iv):Base64(ciphertext)`
+- Au login, le mot de passe est déchiffré pour recalculer le HMAC
+- Si `APP_MASTER_KEY` est absente, l'application refuse de démarrer
 
-### Étape 2 — Le serveur vérifie
-1. L'email existe en base
-2. Le timestamp est dans la fenêtre ± 60 secondes
-3. Le nonce n'a pas déjà été utilisé
-4. Recalcule le HMAC et compare en temps constant
-5. Retourne un `accessToken` si tout est valide
+### Protocole HMAC (inchangé depuis TP3)
+- Le client calcule `hmac = HMAC_SHA256(password, email:nonce:timestamp)`
+- Le mot de passe ne circule jamais sur le réseau
+- Le nonce empêche le rejeu, le timestamp limite la fenêtre à 60 secondes
 
 ## Lancer le projet
 
@@ -27,13 +26,20 @@ Le client prouve qu'il connaît le secret sans l'envoyer directement via HMAC + 
 - Maven
 - IntelliJ IDEA
 
+### Configurer la Master Key
+Avant de lancer, définir la variable d'environnement dans IntelliJ :
+**Edit Configurations → Environment variables :**
+```
+APP_MASTER_KEY=ma_cle_secrete_tp4_dev
+```
+
 ### Lancer le serveur
-Ouvrir le dossier `server/pom.xml` dans IntelliJ → Run `AuthApplication`
+Ouvrir `server/pom.xml` dans IntelliJ → Run `AuthApplication`
 
 L'API démarre sur `http://localhost:8080`
 
 ### Lancer le client
-Ouvrir le dossier `client/pom.xml` dans IntelliJ → Run `HelloApplication`
+Ouvrir `client/pom.xml` dans IntelliJ → Run `HelloApplication`
 
 ### Compte de test
 - Email : `toto@example.com`
@@ -58,31 +64,46 @@ Ouvrir le dossier `client/pom.xml` dans IntelliJ → Run `HelloApplication`
   "hmac": "abc123..."
 }
 ```
-Retourne :
-```json
-{
-  "accessToken": "uuid-token",
-  "expiresAt": "1234567890000"
-}
-```
 
 ### GET /api/auth/me?token=xxx
 Retourne les infos de l'utilisateur connecté.
 
-## Analyse de sécurité TP3
+## Pipeline CI/CD GitHub Actions
+
+La pipeline se déclenche automatiquement sur chaque push vers `main` et effectue :
+1. Build du projet Maven
+2. Exécution des tests JUnit
+3. Analyse SonarCloud
+
+La pipeline échoue si un test échoue ou si le Quality Gate SonarCloud est rouge.
+
+### Secrets GitHub configurés
+- `SONAR_TOKEN`
+- `SONAR_PROJECT_KEY`
+- `SONAR_ORGANIZATION`
+
+### Master Key en CI
+Une clé fictive est injectée automatiquement pour les tests :
+```
+APP_MASTER_KEY=test_master_key_for_ci_only
+```
+
+## Analyse de sécurité TP4
 
 ### Ce qui est amélioré
-- Le mot de passe ne circule jamais sur le réseau
-- Le timestamp limite la fenêtre d'attaque à 60 secondes
-- Le nonce empêche le rejeu d'une requête capturée
-- La comparaison HMAC se fait en temps constant (anti timing attack)
+- Les mots de passe ne sont plus stockés en clair en base
+- AES-GCM fournit chiffrement ET intégrité
+- IV aléatoire à chaque chiffrement (pas d'IV fixe)
+- La Master Key n'est jamais dans le code source
+- CI/CD bloque les merges si la qualité est insuffisante
 
-### Ce qui reste fragile
-- Le mot de passe est stocké en clair en base (corrigé au TP4 avec AES)
-- Ce mécanisme est pédagogique — en production on utiliserait OAuth2 ou JWT
+### Ce qui reste pédagogique
+- Le chiffrement est réversible (nécessaire pour recalculer le HMAC)
+- En production on préférerait un hash non réversible avec un protocole différent
 - TLS est supposé actif mais non configuré ici
 
 ## Qualité
-- 15 tests JUnit passent
-- SonarCloud configuré depuis TP2
-- Tags Git : v3.0-start → v3.1-db-nonce → v3.2-hmac-client → v3.3-hmac-server → v3.4-anti-replay → v3.5-token → v3.6-tests-80 → v3-tp3
+- 17 tests JUnit passent
+- SonarCloud Quality Gate vert
+- Pipeline GitHub Actions opérationnelle
+- Tags Git : v4.0-start → v4.1-master-key → v4.2-cicd → v4-tp4
